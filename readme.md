@@ -166,3 +166,58 @@ NPU/
   the generate loop and extending the FSM.
 - **No pipeline between FSM and array**: `valid_in` is combinational from the FSM state.
   In a higher-frequency design you would register FSM outputs.
+
+
+## Physical design (OpenLane 2 / sky130A)
+
+| Metric | Value |
+|---|---:|
+| Die area | 490,000 um^2 (0.49 mm^2) -- pad-limited, 772 pins |
+| Cells (post-P&R) | 28,383 |
+| Sequential | 1,247 FFs |
+| Combinational | 9,832 |
+| DRC | 0 errors |
+| LVS | uniquely matched |
+| Antenna | 5 nets / 5 pins (7525 antenna cells inserted) |
+| Wirelength | (from metrics.json -- look up route__wirelength) |
+| Power (vectorless) | (from power__total) |
+
+### Timing (post-route, real wire parasitics)
+
+Clock target: 12.0 ns (83.3 MHz)
+
+| Corner | Setup WNS | Hold WNS |
+|---|---:|---:|
+| tt 25C 1.80V | **+4.87 ns** | +0.31 ns |
+| ff -40C 1.95V | **+7.31 ns** | +0.11 ns |
+| ss 100C 1.60V | **-1.50 ns** | +0.23 ns |
+
+**Honest conclusion:** closes 83 MHz at typical and fast corners; slow corner misses
+setup by 1.50 ns (~74 MHz floor). Register-to-register worst slack at ss is -1.26 ns
+(plus I/O margin). Compare to CPU: 50 MHz typical / 31 MHz slow, DRC 0, LVS unique,
+35 antenna nets. The NPU is faster, smaller in FF count, and cleaner on antenna
+because the systolic array has:
+  1. Short per-PE critical path (1 mul + 1 add) instead of a 30-gate EX-stage path
+  2. Local PE-to-PE wiring (no regfile/dmem fanout mesh)
+  3. Regular tileable layout (16 identical PEs)
+
+### Layout
+
+![Layout](docs/figures/layout_klayout.png)
+
+### Reproduce
+
+    cd pnr
+    docker run --rm -it \
+      -v "$HOME":"$HOME" \
+      -v "$HOME/.volare":"$HOME/.volare" \
+      -v "$(pwd)":/work \
+      -e PDK_ROOT="$HOME/.volare" \
+      -e PDK=sky130A \
+      -w /work \
+      ghcr.io/efabless/openlane2:2.3.10 \
+      openlane config.json
+
+`pnr/config.json` holds the final configuration (12 ns, 700x700 um die,
+DIODE_INSERTION_STRATEGY 4). Raw numbers in
+`pnr/runs/RUN_83MHz_typical_pass_ss_fail/final/metrics.json`.

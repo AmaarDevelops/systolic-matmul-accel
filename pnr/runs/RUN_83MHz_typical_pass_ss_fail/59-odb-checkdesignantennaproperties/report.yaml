@@ -1,0 +1,4 @@
+- cell: npu_top
+  inout: []
+  input: []
+  output: []
